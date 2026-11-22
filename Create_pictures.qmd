@@ -1,0 +1,107 @@
+---
+title: "Picture Eco-regions"
+author: "Alan Jackson"
+format: html
+---
+
+##    Picture the eco-regions
+
+
+
+```{r setup}
+#| echo: false
+
+library(tidyverse)
+library(sf)
+
+path <- "/home/ajackson/Dropbox/Rprojects/Curated_Data_Files/Dioceses/"
+
+WTex <- readRDS(paste0(path, "Diocese_WestTexas_outline.rds"))
+Texas <- readRDS(paste0(path, "Diocese_Texas_outline.rds"))
+Louisiana <- readRDS(paste0(path, "Diocese_Louisiana_outline.rds"))
+Mississippi <- readRDS(paste0(path, "Diocese_Mississippi_outline.rds"))
+Central_Gulf_Coast <- readRDS(paste0(path, "Diocese_Central_Gulf_Coast_outline.rds"))
+
+
+```
+
+##    Combine the polygons
+
+```{r}
+#| echo: false
+#| warning: false
+
+polys_list <- list(WTex=WTex, 
+                   Tex=Texas, 
+                   La=Louisiana, 
+                   Miss=Mississippi, 
+                   CGC=Central_Gulf_Coast)
+
+# Suppose you have a list of sf polygon objects: polys_list
+# 1. Transform to a common CRS (use a projected CRS in meters if filtering by area)
+# 2. Repair geometries and bind rows
+combined_sf <- lapply(names(polys_list), function(nm) {
+  polys_list[[nm]] %>%
+    st_sf() |> 
+    mutate(source_name = nm) %>%
+    st_make_valid()
+}) %>%
+  do.call(rbind, .)
+# combined_sf <- bind_rows(lapply(polys_list, function(x) {
+#   x %>%
+#     st_sf() |> 
+#     st_make_valid()
+# }))
+
+plot(combined_sf)
+
+# Using nngeo::st_remove_holes() to drop small holes (e.g., under 100 sq meters)
+# Install if needed: install.packages("nngeo")
+cleaned_gaps <- nngeo::st_remove_holes(combined_sf, max_area = 10000)
+
+# Turn off s2 spherical geometry checks
+sf_use_s2(FALSE)
+
+# Extract only the newly filled gap polygons
+filled_gaps <- st_difference(
+  st_union(st_make_valid(cleaned_gaps)),
+  st_union(st_make_valid(combined_sf))
+)
+
+ggplot() +
+  geom_sf(data = combined_sf, fill = "grey90", color = "grey40", linewidth = 0.3) +
+  geom_sf(data = filled_gaps, fill = "red", color = "darkred", alpha = 0.8) +
+  theme_minimal() +
+  labs(
+    title = "Slivers / Gaps Filled Between combined_sf and cleaned_gaps",
+    subtitle = "Red areas show newly filled gaps"
+  )
+
+# 1. Save original CRS so you can transform back later if needed
+orig_crs <- st_crs(combined_sf)
+
+# 2. Transform to a projected CRS (example: Web Mercator EPSG:3857, or a local UTM/Albers CRS)
+# tolerance = 0.5 means 0.5 meters in projected CRS units
+snapped_sf <- combined_sf %>%
+  st_transform(5070) %>%
+  st_make_valid() %>%
+  st_snap(x = ., y = ., tolerance = 0.5) %>%
+  st_make_valid()
+
+# 3. Optional: transform back to longitude/latitude
+snapped_sf <- st_transform(snapped_sf, orig_crs)
+
+ggplot() +
+  geom_sf(data = snapped_sf, fill = "grey90", color = "grey40", linewidth = 0.3) +
+  theme_minimal() 
+
+plot(snapped_sf)
+
+```
+
+
+
+
+
+
+
