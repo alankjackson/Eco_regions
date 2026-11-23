@@ -13,6 +13,10 @@ format: html
 
 library(tidyverse)
 library(sf)
+library(ggrepel)
+library(rnaturalearth)
+
+GoogleCRS <- 4326
 
 path <- "/home/ajackson/Dropbox/Rprojects/Curated_Data_Files/Dioceses/"
 
@@ -99,6 +103,110 @@ plot(snapped_sf)
 
 ```
 
+##    Make a pretty map
+
+```{r}
+#| echo: false
+#| warning: false
+
+# 1. US state boundaries as an sf object in EPSG:4326
+us_states <- st_as_sf(maps::map("state", plot = FALSE, fill = TRUE)) %>%
+  st_transform(4326)
+
+# Download major river centerlines as an sf object (already in EPSG:4326)
+# Install if needed: install.packages(c("rnaturalearth", "rnaturalearthdata"))
+us_rivers <- ne_download(
+  scale = 10,
+  # type = "rivers_lake_centerlines",
+  type = "rivers_north_america",
+  category = "physical",
+  returnclass = "sf"
+)
+
+# 3. Ensure snapped_sf is in EPSG:4326
+snapped_4326 <- st_transform(snapped_sf, 4326)
+
+poly_labels_largest <- snapped_4326 %>%
+  mutate(
+    area_val = st_area(geometry),
+    pt = st_point_on_surface(geometry),
+    lon = st_coordinates(pt)[, 1],
+    lat = st_coordinates(pt)[, 2]
+  ) %>%
+  st_drop_geometry() %>%
+  arrange(desc(area_val)) %>%
+  distinct(source_name, .keep_all = TRUE)
+
+# 4. Bounding box around snapped_4326 with a buffer (in degrees)
+bb <- st_bbox(snapped_4326)
+pad_x <- max((bb["xmax"] - bb["xmin"]) * 0.10, 0.20)
+pad_y <- max((bb["ymax"] - bb["ymin"]) * 0.10, 0.20)
+
+# 2. Filter to large US cities (e.g., population >= 500,000) and convert to sf
+data("us.cities", package = "maps") 
+
+xlim_vals <- c(bb["xmin"] - pad_x, bb["xmax"] + pad_x)
+ylim_vals <- c(bb["ymin"] - pad_y, bb["ymax"] + pad_y)
+
+big_cities <- us.cities %>%
+  filter(pop >= 175000) %>%
+  # Remove state capital tag '*' if desired
+  mutate(city_clean = sub(" [A-Z]{2}$", "", name)) %>%
+  st_as_sf(coords = c("long", "lat"), crs = 4326, remove = FALSE) |> 
+  filter(
+    long >= xlim_vals[1], long <= xlim_vals[2],
+    lat  >= ylim_vals[1], lat  <= ylim_vals[2]
+  )
+
+# 5. Plot restricted to the polygon window
+ggplot() +
+  # State borders & nearby major cities
+  geom_sf(data = us_states, fill = NA, color = "grey65", linewidth = 0.45) +
+  geom_sf(data = us_rivers, color = "steelblue", linewidth = 0.5, alpha = 0.75) +
+  geom_sf(data = big_cities, color = "grey40", size = 1.5, alpha = 0.8) +
+  geom_text_repel(
+    data = big_cities,
+    aes(x = long, y = lat, label = city_clean),
+    size = 2.5,
+    color = "grey35",
+    max.overlaps = 20,
+    segment.color = "grey75",
+    segment.size = 0.25
+  ) +
+  # Polygon layer
+  geom_sf(
+    data = snapped_4326,
+    aes(fill = source_name),
+    color = "darkred",
+    linewidth = 0.5,
+    alpha = 0.6
+  ) +
+  # Labels placed inside each polygon
+  geom_label(
+    data = poly_labels_largest,
+    aes(x = lon, y = lat, label = source_name),
+    size = 3,
+    fontface = "bold",
+    fill = "white",
+    alpha = 0.85,
+    label.padding = unit(0.15, "lines")
+  ) +
+  coord_sf(
+    xlim = c(bb["xmin"] - pad_x, bb["xmax"] + pad_x),
+    ylim = c(bb["ymin"] - pad_y, bb["ymax"] + pad_y),
+    expand = FALSE
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  labs(
+    title = "Dioceses in the Watersheds of the Gulf Coast Eco-region",
+    subtitle = "Diocese of W Louisiana in progress",
+    x = NULL,
+    y = NULL,
+    fill = "Source"
+  )
+
+```
 
 
 
