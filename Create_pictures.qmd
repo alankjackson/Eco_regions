@@ -23,6 +23,7 @@ path <- "/home/ajackson/Dropbox/Rprojects/Curated_Data_Files/Dioceses/"
 WTex <- readRDS(paste0(path, "Diocese_WestTexas_outline.rds"))
 Texas <- readRDS(paste0(path, "Diocese_Texas_outline.rds"))
 Louisiana <- readRDS(paste0(path, "Diocese_Louisiana_outline.rds"))
+Western_Louisiana <- readRDS(paste0(path, "Diocese_Western_Louisiana_outline.rds"))
 Mississippi <- readRDS(paste0(path, "Diocese_Mississippi_outline.rds"))
 Central_Gulf_Coast <- readRDS(paste0(path, "Diocese_Central_Gulf_Coast_outline.rds"))
 
@@ -35,11 +36,12 @@ Central_Gulf_Coast <- readRDS(paste0(path, "Diocese_Central_Gulf_Coast_outline.r
 #| echo: false
 #| warning: false
 
-polys_list <- list(WTex=WTex, 
-                   Tex=Texas, 
-                   La=Louisiana, 
-                   Miss=Mississippi, 
-                   CGC=Central_Gulf_Coast)
+polys_list <- list("West Texas"=WTex, 
+                   "Texas"=Texas, 
+                   "Louisiana"=Louisiana, 
+                   "Western Louisiana"=Western_Louisiana,
+                   "Mississippi"=Mississippi, 
+                   "Central Gulf Coast"=Central_Gulf_Coast)
 
 # Suppose you have a list of sf polygon objects: polys_list
 # 1. Transform to a common CRS (use a projected CRS in meters if filtering by area)
@@ -57,7 +59,7 @@ combined_sf <- lapply(names(polys_list), function(nm) {
 #     st_make_valid()
 # }))
 
-plot(combined_sf)
+plot(combined_sf, key.width = lcm(5.3))
 
 # Using nngeo::st_remove_holes() to drop small holes (e.g., under 100 sq meters)
 # Install if needed: install.packages("nngeo")
@@ -99,7 +101,7 @@ ggplot() +
   geom_sf(data = snapped_sf, fill = "grey90", color = "grey40", linewidth = 0.3) +
   theme_minimal() 
 
-plot(snapped_sf)
+plot(snapped_sf, key.width = lcm(5.3))
 
 ```
 
@@ -135,7 +137,16 @@ poly_labels_largest <- snapped_4326 %>%
   ) %>%
   st_drop_geometry() %>%
   arrange(desc(area_val)) %>%
-  distinct(source_name, .keep_all = TRUE)
+  distinct(source_name, .keep_all = TRUE) |> 
+  mutate(label_text=if_else(
+    source_name=="Western Louisiana",
+    sub(" ", "\n", source_name),
+    source_name
+  )) |> 
+  mutate(
+    lon = if_else(source_name == "Louisiana", lon - 0.15, lon), # shift east (+), west (-)
+    lat = if_else(source_name == "Louisiana", lat - 0.10, lat)  # shift north (+), south (-)
+  )
 
 # 4. Bounding box around snapped_4326 with a buffer (in degrees)
 bb <- st_bbox(snapped_4326)
@@ -159,6 +170,25 @@ big_cities <- us.cities %>%
   )
 
 # 5. Plot restricted to the polygon window
+
+Poly_fills <- c(
+  "West Texas" = "wheat1",
+  "Texas" = "gold1",
+  "Western Louisiana" = "gray80",
+  "Louisiana" = "cyan",
+  "Mississippi" = "cyan3",
+  "Central Gulf Coast" = "dodgerblue"
+)
+
+Poly_alphas <- c(
+  "West Texas" = 0.40,
+  "Texas" = 0.40,
+  "Western Louisiana" = 0.10,
+  "Louisiana" = 0.40,
+  "Mississippi" = 0.40,
+  "Central Gulf Coast" = 0.40 
+)
+
 ggplot() +
   # State borders & nearby major cities
   geom_sf(data = us_states, fill = NA, color = "grey65", linewidth = 0.45) +
@@ -176,15 +206,31 @@ ggplot() +
   # Polygon layer
   geom_sf(
     data = snapped_4326,
-    aes(fill = source_name),
+    aes(fill = source_name, alpha=source_name),
     color = "darkred",
-    linewidth = 0.5,
-    alpha = 0.6
+    linewidth = 0.5
+  ) +
+  scale_fill_manual(values = Poly_fills) +
+  scale_alpha_manual(values = Poly_alphas) +
+  # Hatching overlay ONLY on "Western Louisiana"
+  ggpattern::geom_sf_pattern(
+    data = subset(snapped_4326, source_name == "Western Louisiana"),
+    pattern = "stripe",
+    fill = NA,
+    pattern_fill = NA,
+    color = "darkred",
+    linewidth = 0.1,
+    pattern_angle = 45,
+    pattern_density = 0.25,
+    pattern_spacing = 0.04,
+    pattern_color = "black",
+    pattern_alpha = 0.75,
+    show.legend = FALSE
   ) +
   # Labels placed inside each polygon
   geom_label(
     data = poly_labels_largest,
-    aes(x = lon, y = lat, label = source_name),
+    aes(x = lon, y = lat, label = label_text),
     size = 3,
     fontface = "bold",
     fill = "white",
@@ -197,7 +243,12 @@ ggplot() +
     expand = FALSE
   ) +
   theme_minimal() +
-  theme(legend.position = "none") +
+  theme(legend.position = "none",
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text = element_blank(),
+    axis.ticks = element_blank()
+    ) +
   labs(
     title = "Dioceses in the Watersheds of the Gulf Coast Eco-region",
     subtitle = "Diocese of W Louisiana in progress",
