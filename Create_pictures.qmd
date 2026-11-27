@@ -20,6 +20,7 @@ GoogleCRS <- 4326
 
 path <- "/home/ajackson/Dropbox/Rprojects/Curated_Data_Files/Dioceses/"
 
+#   Watersheds of Gulf Coast
 WTex <- readRDS(paste0(path, "Diocese_WestTexas_outline.rds"))
 Texas <- readRDS(paste0(path, "Diocese_Texas_outline.rds"))
 Louisiana <- readRDS(paste0(path, "Diocese_Louisiana_outline.rds"))
@@ -27,10 +28,37 @@ Western_Louisiana <- readRDS(paste0(path, "Diocese_Western_Louisiana_outline.rds
 Mississippi <- readRDS(paste0(path, "Diocese_Mississippi_outline.rds"))
 Central_Gulf_Coast <- readRDS(paste0(path, "Diocese_Central_Gulf_Coast_outline.rds"))
 
+# Grasslands
+Kansas <- readRDS(paste0(path, "Diocese_Kansas_outline.rds")) %>% 
+  st_geometry()
+WKansas <- readRDS(paste0(path, "Diocese_Western_Kansas_outline.rds")) %>% 
+  st_geometry()
+NWTexas <- readRDS(paste0(path, "Diocese_Northwest_Texas_outline.rds")) %>% 
+  st_geometry()
+Idaho <- readRDS(paste0(path, "Diocese_Idaho_outline.rds"))
+Nebraska <- readRDS(paste0(path, "Diocese_Nebraska_outline.rds")) %>% 
+  st_geometry()
+NDakota <- readRDS(paste0(path, "Diocese_NDakota_outline.rds")) %>% 
+  st_geometry()
+SDakota <- readRDS(paste0(path, "Diocese_SDakota_outline.rds")) %>% 
+  st_geometry()
+Iowa <- readRDS(paste0(path, "Diocese_Iowa_outline.rds")) %>% 
+  st_geometry()
+Montana <- readRDS(paste0(path, "Diocese_Montana_outline.rds")) %>% 
+  st_geometry()
+Colorado <- readRDS(paste0(path, "Diocese_Colorado_outline.rds")) %>% 
+  st_geometry()
+Wyoming <- readRDS(paste0(path, "Diocese_Wyoming_outline.rds")) %>% 
+  st_geometry()
+Navajo <- readRDS(paste0(path, "Diocese_Navajo_Land_outline.rds")) |> 
+  st_geometry()
+RioGrande <- readRDS(paste0(path, "Diocese_Rio_Grande_outline.rds"))
 
 ```
 
 ##    Combine the polygons
+
+This is for the Watersheds of the Gulf Coast Ecoregion
 
 ```{r}
 #| echo: false
@@ -53,19 +81,13 @@ combined_sf <- lapply(names(polys_list), function(nm) {
     st_make_valid()
 }) %>%
   do.call(rbind, .)
-# combined_sf <- bind_rows(lapply(polys_list, function(x) {
-#   x %>%
-#     st_sf() |> 
-#     st_make_valid()
-# }))
 
 plot(combined_sf, key.width = lcm(5.3))
 
 # Using nngeo::st_remove_holes() to drop small holes (e.g., under 100 sq meters)
-# Install if needed: install.packages("nngeo")
 cleaned_gaps <- nngeo::st_remove_holes(combined_sf, max_area = 10000)
 
-# Turn off s2 spherical geometry checks
+# Turn off s2 spherical st_geometry checks
 sf_use_s2(FALSE)
 
 # Extract only the newly filled gap polygons
@@ -105,7 +127,10 @@ plot(snapped_sf, key.width = lcm(5.3))
 
 ```
 
-##    Make a pretty map
+##    Make pretty maps for Watersheds of the Gulf Coast Ecoregion
+
+
+
 
 ```{r}
 #| echo: false
@@ -130,12 +155,12 @@ snapped_4326 <- st_transform(snapped_sf, 4326)
 
 poly_labels_largest <- snapped_4326 %>%
   mutate(
-    area_val = st_area(geometry),
-    pt = st_point_on_surface(geometry),
+    area_val = st_area(st_geometry),
+    pt = st_point_on_surface(st_geometry),
     lon = st_coordinates(pt)[, 1],
     lat = st_coordinates(pt)[, 2]
   ) %>%
-  st_drop_geometry() %>%
+  st_drop_st_geometry() %>%
   arrange(desc(area_val)) %>%
   distinct(source_name, .keep_all = TRUE) |> 
   mutate(label_text=if_else(
@@ -189,7 +214,8 @@ Poly_alphas <- c(
   "Central Gulf Coast" = 0.40 
 )
 
-ggplot() +
+#       Plot with rivers
+Rivers_plot <- ggplot() +
   # State borders & nearby major cities
   geom_sf(data = us_states, fill = NA, color = "grey65", linewidth = 0.45) +
   geom_sf(data = us_rivers, color = "steelblue", linewidth = 0.5, alpha = 0.75) +
@@ -257,8 +283,220 @@ ggplot() +
     fill = "Source"
   )
 
+#       Plot without rivers
+No_Rivers_plot <- ggplot() +
+  # State borders & nearby major cities
+  geom_sf(data = us_states, fill = NA, color = "grey65", linewidth = 0.45) +
+  geom_sf(data = big_cities, color = "grey40", size = 1.5, alpha = 0.8) +
+  geom_text_repel(
+    data = big_cities,
+    aes(x = long, y = lat, label = city_clean),
+    size = 2.5,
+    color = "grey35",
+    max.overlaps = 20,
+    segment.color = "grey75",
+    segment.size = 0.25
+  ) +
+  # Polygon layer
+  geom_sf(
+    data = snapped_4326,
+    aes(fill = source_name, alpha=source_name),
+    color = "darkred",
+    linewidth = 0.5
+  ) +
+  scale_fill_manual(values = Poly_fills) +
+  scale_alpha_manual(values = Poly_alphas) +
+  # Hatching overlay ONLY on "Western Louisiana"
+  ggpattern::geom_sf_pattern(
+    data = subset(snapped_4326, source_name == "Western Louisiana"),
+    pattern = "stripe",
+    fill = NA,
+    pattern_fill = NA,
+    color = "darkred",
+    linewidth = 0.1,
+    pattern_angle = 45,
+    pattern_density = 0.25,
+    pattern_spacing = 0.04,
+    pattern_color = "black",
+    pattern_alpha = 0.75,
+    show.legend = FALSE
+  ) +
+  # Labels placed inside each polygon
+  geom_label(
+    data = poly_labels_largest,
+    aes(x = lon, y = lat, label = label_text),
+    size = 3,
+    fontface = "bold",
+    fill = "white",
+    alpha = 0.85,
+    label.padding = unit(0.15, "lines")
+  ) +
+  coord_sf(
+    xlim = c(bb["xmin"] - pad_x, bb["xmax"] + pad_x),
+    ylim = c(bb["ymin"] - pad_y, bb["ymax"] + pad_y),
+    expand = FALSE
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none",
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text = element_blank(),
+    axis.ticks = element_blank()
+    ) +
+  labs(
+    title = "Dioceses in the Watersheds of the Gulf Coast Eco-region",
+    subtitle = "Diocese of W Louisiana in progress",
+    x = NULL,
+    y = NULL,
+    fill = "Source"
+  )
+
+##    Save as SVG and PDF - with rivers
+
+ggsave(
+  filename = "Watersheds_Rivers.svg",
+  plot = Rivers_plot,
+  width = 10,
+  height = 7,
+  units = "in"
+)
+
+ggsave(
+  filename = "Watersheds_rivers.png",
+  plot = Rivers_plot,
+  device = ragg::agg_png,
+  width = 10,
+  height = 7,
+  units = "in",
+  dpi = 300
+)
+
+ggsave(
+  filename = "Watersheds_rivers_noback.png",
+  plot = Rivers_plot + theme(plot.background = element_rect(fill = "transparent", color = NA)),
+  device = ragg::agg_png,
+  width = 10,
+  height = 7,
+  units = "in",
+  dpi = 300,
+  bg = "transparent"
+)
+
+
+
+##    Save as SVG and PDF - with rivers
+
+ggsave(
+  filename = "Watersheds_NoRivers.svg",
+  plot = No_Rivers_plot,
+  width = 10,
+  height = 7,
+  units = "in"
+)
+
+ggsave(
+  filename = "Watersheds_Norivers.png",
+  plot = No_Rivers_plot,
+  device = ragg::agg_png,
+  width = 10,
+  height = 7,
+  units = "in",
+  dpi = 300
+)
+
+ggsave(
+  filename = "Watersheds_Norivers_noback.png",
+  plot = No_Rivers_plot + theme(plot.background = element_rect(fill = "transparent", color = NA)),
+  device = ragg::agg_png,
+  width = 10,
+  height = 7,
+  units = "in",
+  dpi = 300,
+  bg = "transparent"
+)
+
+
+
 ```
 
+##    Do Grasslands Ecoregion
+##    Combine the polygons
+
+```{r}
+#| echo: false
+#| warning: false
+
+polys_list <- list("Texas"=Texas, 
+                   "Kansas"=Kansas, 
+                   "WKansas"=WKansas,
+                   "NWTexas"=NWTexas, 
+                   "Idaho"=Idaho,
+                   "Nebraska"=Nebraska,
+                   "NDakota"=NDakota,
+                   "SDakota"=SDakota,
+                   "Iowa"=Iowa,
+                   "Montana"=Montana,
+                   "Colorado"=Colorado,
+                   "Wyoming"=Wyoming,
+                   "Navajo"=Navajo,
+                   "RioGrande"=RioGrande
+                   )
+
+# Suppose you have a list of sf polygon objects: polys_list
+# 1. Transform to a common CRS (use a projected CRS in meters if filtering by area)
+# 2. Repair geometries and bind rows
+combined_sf <- lapply(names(polys_list), function(nm) {
+  polys_list[[nm]] %>%
+    st_sf() |> 
+    mutate(source_name = nm) %>%
+    st_make_valid()
+}) %>%
+  do.call(rbind, .)
+
+plot(combined_sf, key.width = lcm(5.3))
+
+# Using nngeo::st_remove_holes() to drop small holes (e.g., under 100 sq meters)
+cleaned_gaps <- nngeo::st_remove_holes(combined_sf, max_area = 10000)
+
+# Turn off s2 spherical st_geometry checks
+sf_use_s2(FALSE)
+
+# Extract only the newly filled gap polygons
+filled_gaps <- st_difference(
+  st_union(st_make_valid(cleaned_gaps)),
+  st_union(st_make_valid(combined_sf))
+)
+
+ggplot() +
+  geom_sf(data = combined_sf, fill = "grey90", color = "grey40", linewidth = 0.3) +
+  geom_sf(data = filled_gaps, fill = "red", color = "darkred", alpha = 0.8) +
+  theme_minimal() +
+  labs(
+    title = "Slivers / Gaps Filled Between combined_sf and cleaned_gaps",
+    subtitle = "Red areas show newly filled gaps"
+  )
+
+# 1. Save original CRS so you can transform back later if needed
+orig_crs <- st_crs(combined_sf)
+
+# 2. Transform to a projected CRS (example: Web Mercator EPSG:3857, or a local UTM/Albers CRS)
+# tolerance = 0.5 means 0.5 meters in projected CRS units
+snapped_sf <- combined_sf %>%
+  st_transform(5070) %>%
+  st_make_valid() %>%
+  st_snap(x = ., y = ., tolerance = 0.5) %>%
+  st_make_valid()
+
+# 3. Optional: transform back to longitude/latitude
+snapped_sf <- st_transform(snapped_sf, orig_crs)
+
+ggplot() +
+  geom_sf(data = snapped_sf, fill = "grey90", color = "grey40", linewidth = 0.3) +
+  theme_minimal() 
+
+plot(snapped_sf, key.width = lcm(5.3))
+
+```
 
 
 
